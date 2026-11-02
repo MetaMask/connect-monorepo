@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Full disconnect (`disconnect()` with no remaining scopes) on the MWP transport now always wipes the persisted MWP pairing from `SessionStore` and the pending session request, so a later `connect()` no longer tries to resume a revoked pairing and hangs until storage is cleared. A rejected session resume now also clears the stored pairing. ([#348](https://github.com/MetaMask/connect-monorepo/pull/348))
-- Recover `StoreAdapterWeb` when the browser or WKWebView force-closes IndexedDB. The adapter now invalidates the cached `IDBDatabase` on `close` / `versionchange` and retries `get` / `set` / `delete` once after `InvalidStateError` or `UnknownError`, so storage keeps working without a page reload.
+- Recover `StoreAdapterWeb` when the browser or WKWebView force-closes IndexedDB. The adapter now invalidates the cached `IDBDatabase` on `close` / `versionchange` and retries `get` / `set` / `delete` once after `InvalidStateError` or `UnknownError`, so storage keeps working without a page reload. ([#351](https://github.com/MetaMask/connect-monorepo/pull/351))
 
 ## [1.2.0]
 
