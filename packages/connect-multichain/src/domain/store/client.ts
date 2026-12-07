@@ -19,6 +19,12 @@ export abstract class StoreClient {
 
   abstract setAnonId(anonId: string): Promise<void>;
 
+  abstract getConnectionSessionId(): Promise<string | null>;
+
+  abstract setConnectionSessionId(connectionSessionId: string): Promise<void>;
+
+  abstract removeConnectionSessionId(): Promise<void>;
+
   abstract removeExtensionId(): Promise<void>;
 
   abstract removeAnonId(): Promise<void>;

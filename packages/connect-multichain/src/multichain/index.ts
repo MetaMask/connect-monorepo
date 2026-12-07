@@ -14,6 +14,7 @@ import {
 } from '@metamask/multichain-api-client';
 import type { CaipAccountId, Json } from '@metamask/utils';
 import { createDeferredPromise } from '@metamask/utils';
+import * as uuid from 'uuid';
 
 import {
   METAMASK_CONNECT_BASE_URL,
@@ -105,6 +106,21 @@ function isAnalyticsEnabled(options: MultichainOptions): boolean {
 }
 
 /**
+ * Wall-clock milliseconds since `startedAt`. Omitted when the clock is
+ * unavailable or would be negative, so a bad clock never sends a duration.
+ *
+ * @param startedAt - `Date.now()` captured at the start of `connect()`.
+ * @returns Non-negative duration, or undefined.
+ */
+function durationMs(startedAt: number | undefined): number | undefined {
+  if (startedAt === undefined) {
+    return undefined;
+  }
+  const duration = Date.now() - startedAt;
+  return duration >= 0 ? duration : undefined;
+}
+
+/**
  * Sets up analytics globals using only APIs available on existing singleton
  * instances, including instances created by older bundled package copies.
  *
@@ -170,6 +186,10 @@ export class MetaMaskConnectMultichain extends MultichainCore {
   #listener: (() => void | Promise<void>) | undefined;
 
   #anonId: string | undefined;
+
+  #connectionSessionId: string | undefined;
+
+  #connectionStartedAt: number | undefined;
 
   get status(): ConnectionStatus {
     return this._status;
@@ -312,6 +332,62 @@ export class MetaMaskConnectMultichain extends MultichainCore {
     });
   }
 
+  /**
+   * Restores a connection session id persisted by an earlier `connect()`.
+   * A resume does not create an id and does not start the duration clock.
+   */
+  async #loadConnectionSession(): Promise<void> {
+    try {
+      this.#connectionSessionId =
+        (await this.storage.getConnectionSessionId()) ?? undefined;
+    } catch (error) {
+      logger('Error reading connection session id', error);
+    }
+  }
+
+  /**
+   * Starts a new connection attempt. The id is kept in memory even when
+   * persisting it fails, so this attempt's events can still be joined.
+   */
+  async #beginConnectionSession(): Promise<void> {
+    this.#connectionSessionId = uuid.v4();
+    this.#connectionStartedAt = Date.now();
+    try {
+      await this.storage.setConnectionSessionId(this.#connectionSessionId);
+    } catch (error) {
+      logger('Error persisting connection session id', error);
+    }
+  }
+
+  /**
+   * Drops the connection session id after disconnect, rejection, or failure.
+   * The next `connect()` creates a new one.
+   */
+  async #forgetConnectionSession(): Promise<void> {
+    this.#connectionSessionId = undefined;
+    this.#connectionStartedAt = undefined;
+    try {
+      await this.storage.removeConnectionSessionId();
+    } catch (error) {
+      logger('Error clearing connection session id', error);
+    }
+  }
+
+  #connectionSessionProps(includeDuration = false): {
+    connection_session_id?: string;
+    duration_ms?: number;
+  } {
+    const duration = includeDuration
+      ? durationMs(this.#connectionStartedAt)
+      : undefined;
+    return {
+      ...(this.#connectionSessionId
+        ? { connection_session_id: this.#connectionSessionId }
+        : {}),
+      ...(duration === undefined ? {} : { duration_ms: duration }),
+    };
+  }
+
   async #onTransportNotification(payload: any): Promise<void> {
     if (
       typeof payload === 'object' &&
@@ -408,7 +484,12 @@ export class MetaMaskConnectMultichain extends MultichainCore {
       sdk: { version: getVersion(), platform: getPlatformType() },
     };
     if (isAnalyticsEnabled(this.options) && this.#anonId) {
-      metadata.analytics = { remote_session_id: this.#anonId };
+      metadata.analytics = {
+        remote_session_id: this.#anonId,
+        ...(this.#connectionSessionId
+          ? { connection_session_id: this.#connectionSessionId }
+          : {}),
+      };
     }
     return metadata;
   }
@@ -416,6 +497,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
   async #init(): Promise<void> {
     try {
       await this.#setupAnalytics();
+      await this.#loadConnectionSession();
       await this.#setupTransport();
     } catch (error) {
       await this.storage.removeTransportType();
@@ -790,6 +872,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
               ...baseProps,
               transport_type: transportType,
               user_permissioned_chains: scopes,
+              ...this.#connectionSessionProps(true),
             });
           } catch (error) {
             logger('Error tracking connection_established event', error);
@@ -811,18 +894,21 @@ export class MetaMaskConnectMultichain extends MultichainCore {
               analytics.track('mmconnect_connection_rejected', {
                 ...baseProps,
                 transport_type: transportType,
+                ...this.#connectionSessionProps(true),
               });
             } else {
               analytics.track('mmconnect_connection_failed', {
                 ...baseProps,
                 transport_type: transportType,
                 ...extractErrorDiagnostics(error),
+                ...this.#connectionSessionProps(true),
               });
             }
           } catch {
             logger('Error tracking connection failed/rejected event', error);
           }
         }
+        await this.#forgetConnectionSession();
         throw error;
       });
   }
@@ -843,6 +929,26 @@ export class MetaMaskConnectMultichain extends MultichainCore {
         'Existing connection is pending. Please check your MetaMask Mobile app to continue.',
       );
     }
+    await this.#beginConnectionSession();
+    try {
+      return await this.#connect(
+        scopes,
+        caipAccountIds,
+        sessionProperties,
+        forceRequest,
+      );
+    } catch (error) {
+      await this.#forgetConnectionSession();
+      throw error;
+    }
+  }
+
+  async #connect(
+    scopes: Scope[],
+    caipAccountIds: CaipAccountId[],
+    sessionProperties?: SessionProperties,
+    forceRequest?: boolean,
+  ): Promise<void> {
     const { ui } = this.options;
     const platformType = getPlatformType();
     const isWeb =
@@ -877,6 +983,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
           transport_type: transportType,
           dapp_configured_chains: dappConfiguredChains,
           dapp_requested_chains: scopes,
+          ...this.#connectionSessionProps(),
         });
       } catch (error) {
         logger('Error tracking connection_initiated event', error);
@@ -1018,6 +1125,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
 
     if (remainingScopes.length === 0) {
       await this.storage.removeTransportType();
+      await this.#forgetConnectionSession();
 
       // We want to leave the DefaultTransport instance connected so that we can
       // still listen for wallet_sessionChanged events.
@@ -1046,6 +1154,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
       rpcClient,
       options,
       this.#transportType ?? TransportType.UNKNOWN,
+      this.#connectionSessionId,
     );
     // TODO: need read only method support for solana
     return requestRouter.invokeMethod(request);

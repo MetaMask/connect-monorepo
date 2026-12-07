@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `connection_session_id` and `duration_ms` properties to `MMConnectProperties` in `schema.ts`. Mirrors the `metamask-sdk-analytics-api` change that must be deployed before any SDK release that sends them. ([#357](https://github.com/MetaMask/connect-monorepo/pull/357))
+
 ## [0.6.0]
 
 ### Added

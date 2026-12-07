@@ -589,6 +589,16 @@ export type components = {
        * `mmconnect_wallet_action_failed`.
        */
       error_message_sample?: string;
+      /**
+       * Format: uuid
+       *
+       * @description Identifies one MetaMask Connect connection attempt. Created when `connect()` starts, reused when the pairing is resumed after a reload, and cleared on disconnect, rejection, or failure. Present on `mmconnect_connection_*` and `mmconnect_wallet_action_*` events for that attempt. Not present on `mmconnect_initialized`. `anon_id` is unchanged and stays the per-install identifier.
+       */
+      connection_session_id?: string;
+      /**
+       * @description Milliseconds from the start of the `connect()` call to this terminal event. Only set on `mmconnect_connection_established`, `mmconnect_connection_rejected`, and `mmconnect_connection_failed`.
+       */
+      duration_ms?: number;
     };
   };
   responses: never;

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a per-connection `connection_session_id` (UUID) to MetaMask Connect analytics. `connect()` creates a new id on every call and persists it through `StoreClient` (new `getConnectionSessionId`, `setConnectionSessionId` and `removeConnectionSessionId`). The id is attached to `mmconnect_connection_initiated`, `_established`, `_rejected`, `_failed` and the `mmconnect_wallet_action_*` events, and is sent to the wallet as `metadata.analytics.connection_session_id`. It is not set on `mmconnect_initialized`, is reused when a reload resumes the pairing, and is cleared on full disconnect, rejection and failure. `anon_id` is unchanged. ([#357](https://github.com/MetaMask/connect-monorepo/pull/357))
+- Send `duration_ms` (milliseconds from the start of `connect()`) on `mmconnect_connection_established`, `mmconnect_connection_rejected` and `mmconnect_connection_failed`. ([#357](https://github.com/MetaMask/connect-monorepo/pull/357))
+
 ### Fixed
 
 - Full disconnect (`disconnect()` with no remaining scopes) on the MWP transport now always wipes the persisted MWP pairing from `SessionStore` and the pending session request, so a later `connect()` no longer tries to resume a revoked pairing and hangs until storage is cleared. A rejected session resume now also clears the stored pairing. ([#348](https://github.com/MetaMask/connect-monorepo/pull/348))
