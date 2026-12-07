@@ -30,6 +30,7 @@ import {
   runTestsInWebMobileEnv,
 } from '../tests/fixtures.test';
 import type { TestSuiteOptions, MockedData } from '../tests/types';
+import { MWPTransport } from './multichain/transports/mwp';
 
 /**
  *
@@ -526,6 +527,124 @@ function testSuite<T extends MultichainOptions>({
         t.expect(mockedData.mockDappClient.disconnect).toHaveBeenCalled();
       }
     });
+
+    // Browser disconnect keeps DefaultTransport so extension sessionChanged can
+    // still be observed. Only MWP nulls #transport on full disconnect.
+    t.it.skipIf(platform === 'web')(
+      `${platform} wallet_sessionChanged with scopes after transport teardown does not set status connected`,
+      async () => {
+        const notificationCallbacks: ((
+          data: unknown,
+        ) => Promise<void> | void)[] = [];
+        const originalOnNotification = MWPTransport.prototype.onNotification;
+        const onNotificationSpy = t.vi
+          .spyOn(MWPTransport.prototype, 'onNotification')
+          .mockImplementation(function onNotification(callback) {
+            notificationCallbacks.push(callback);
+            // eslint-disable-next-line no-invalid-this -- Prototype spy must forward the MWPTransport instance.
+            return originalOnNotification.call(this, callback);
+          });
+
+        try {
+          mockedData.mockWalletGetSession.mockResolvedValue(mockSessionData);
+          mockedData.mockWalletCreateSession.mockResolvedValue(mockSessionData);
+          mockedData.mockSessionRequest.mockResolvedValue(
+            mockSessionRequestData,
+          );
+          mockedData.nativeStorageStub.setItem(
+            'multichain-transport',
+            transportString,
+          );
+
+          sdk = await createSDK(testOptions);
+          t.expect(sdk.status).toBe('connected');
+          t.expect(notificationCallbacks.length).toBeGreaterThan(0);
+
+          await sdk.disconnect();
+          t.expect(sdk.status).toBe('disconnected');
+
+          const sessionChanged = {
+            method: 'wallet_sessionChanged',
+            params: {
+              sessionScopes: mockSessionData.sessionScopes,
+            },
+          };
+          for (const notify of notificationCallbacks) {
+            await notify(sessionChanged);
+          }
+
+          t.expect(sdk.status).toBe('disconnected');
+        } finally {
+          onNotificationSpy.mockRestore();
+        }
+      },
+    );
+
+    t.it.skipIf(platform === 'web')(
+      `${platform} wallet_sessionChanged does not keep status connected when the MWP relay is down`,
+      async () => {
+        mockedData.mockWalletGetSession.mockResolvedValue(mockSessionData);
+        mockedData.mockWalletCreateSession.mockResolvedValue(mockSessionData);
+        mockedData.mockSessionRequest.mockResolvedValue(mockSessionRequestData);
+        mockedData.nativeStorageStub.setItem(
+          'multichain-transport',
+          transportString,
+        );
+
+        sdk = await createSDK(testOptions);
+        t.expect(sdk.status).toBe('connected');
+
+        const { mockDappClient } = mockedData;
+        mockDappClient.state = 'DISCONNECTED';
+        mockDappClient.emit('message', {
+          data: {
+            method: 'wallet_sessionChanged',
+            params: {
+              sessionScopes: mockSessionData.sessionScopes,
+            },
+          },
+        });
+
+        t.expect(sdk.status).toBe('disconnected');
+      },
+    );
+
+    t.it(
+      `${platform} singleton create after disconnect does not report connected without a live transport`,
+      async () => {
+        mockedData.mockWalletGetSession.mockResolvedValue(mockSessionData);
+        mockedData.mockWalletCreateSession.mockResolvedValue(mockSessionData);
+        mockedData.mockSessionRequest.mockResolvedValue(mockSessionRequestData);
+        mockedData.nativeStorageStub.setItem(
+          'multichain-transport',
+          transportString,
+        );
+
+        sdk = await createSDK(testOptions);
+        t.expect(sdk.status).toBe('connected');
+
+        await sdk.disconnect();
+        t.expect(sdk.status).toBe('disconnected');
+
+        const reused = await createSDK(testOptions);
+        t.expect(reused).toBe(sdk);
+        t.expect(reused.status).not.toBe('connected');
+
+        if (platform !== 'web') {
+          await t
+            .expect(
+              reused.invokeMethod({
+                scope: 'eip155:1' as Scope,
+                request: { method: 'personal_sign', params: [] },
+              }),
+            )
+            .rejects.toThrow(
+              'Transport not initialized, establish connection first',
+            );
+          t.expect(reused.status).toBe('disconnected');
+        }
+      },
+    );
 
     t.it(`${platform} should handle disconnect errors`, async () => {
       const scopes = ['eip155:137'] as Scope[]; // Same scope as existing session to trigger revocation

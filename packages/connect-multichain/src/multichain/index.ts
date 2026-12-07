@@ -171,11 +171,46 @@ export class MetaMaskConnectMultichain extends MultichainCore {
 
   #anonId: string | undefined;
 
+  /**
+   * Connected requires a transport that can actually send.
+   * For MWP, the relay session must be up as well. Session scopes alone are
+   * not enough — that split is what surfaces as "Transport not initialized"
+   * on the next invokeMethod.
+   *
+   * @returns Whether this instance may report status `connected`.
+   */
+  #canReportConnected(): boolean {
+    if (!this.#transport) {
+      return false;
+    }
+
+    if (
+      this.#transportType === TransportType.MWP &&
+      !this.#transport.isConnected()
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
   get status(): ConnectionStatus {
     return this._status;
   }
 
   set status(value: ConnectionStatus) {
+    // wallet_sessionChanged and connect success handlers assign `connected`
+    // from session scopes. Refuse that assignment unless the transport is
+    // still in lockstep, and drop an existing connected status that no
+    // longer has a usable transport.
+    if (value === 'connected' && !this.#canReportConnected()) {
+      if (this._status === 'connected') {
+        this._status = 'disconnected';
+        this.emit('stateChanged', 'disconnected');
+      }
+      return;
+    }
+
     if (this._status === value) {
       return;
     }
@@ -327,6 +362,7 @@ export class MetaMaskConnectMultichain extends MultichainCore {
         if (this.status === 'loaded' && !hasScopes) {
           return;
         }
+        // `connected` is ignored unless #transport is usable. See the status setter.
         this.status = hasScopes ? 'connected' : 'disconnected';
       }
 
@@ -1019,20 +1055,23 @@ export class MetaMaskConnectMultichain extends MultichainCore {
     if (remainingScopes.length === 0) {
       await this.storage.removeTransportType();
 
-      // We want to leave the DefaultTransport instance connected so that we can
-      // still listen for wallet_sessionChanged events.
-      if (this.#transportType !== TransportType.Browser) {
+      // Browser keeps DefaultTransport so a later wallet_sessionChanged can
+      // still be observed. Every other transport is dropped together with
+      // status, in this same turn, so status cannot stay `connected` after
+      // #transport is cleared.
+      if (this.#transportType === TransportType.Browser) {
+        this.status = 'disconnected';
+      } else {
         await this.#listener?.();
         this.#beforeUnloadListener?.();
         this.#listener = undefined;
         this.#beforeUnloadListener = undefined;
         this.#transport = undefined;
         this.#transportType = undefined;
-        this.#providerTransportWrapper.clearTransportNotificationListener();
         this.#dappClient = undefined;
+        this.status = 'disconnected';
+        this.#providerTransportWrapper.clearTransportNotificationListener();
       }
-
-      this.status = 'disconnected';
     }
   }
 
