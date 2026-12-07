@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Full disconnect (`disconnect()` with no remaining scopes) on the MWP transport now always wipes the persisted MWP pairing from `SessionStore` and the pending session request, so a later `connect()` no longer tries to resume a revoked pairing and hangs until storage is cleared. A rejected session resume now also clears the stored pairing. ([#348](https://github.com/MetaMask/connect-monorepo/pull/348))
-- Do not report `connected` unless a transport exists and, for the Mobile Wallet Protocol transport, the relay session is up. `wallet_sessionChanged` previously set `connected` from session scopes alone, so status could stay `connected` after `#transport` was cleared and the next `invokeMethod` threw `Transport not initialized`. A full non-browser disconnect now clears status in the same turn the transport is dropped.
+- Do not report `connected` unless a transport exists and, for the Mobile Wallet Protocol transport, the relay session is up. `wallet_sessionChanged` previously set `connected` from session scopes alone, so status could stay `connected` after `#transport` was cleared and the next `invokeMethod` threw `Transport not initialized`. A full non-browser disconnect now clears status in the same turn the transport is dropped. ([#356](https://github.com/MetaMask/connect-monorepo/pull/356))
 
 ## [1.2.0]
 
