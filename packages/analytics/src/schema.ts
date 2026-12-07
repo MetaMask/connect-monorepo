@@ -589,6 +589,16 @@ export type components = {
        * `mmconnect_wallet_action_failed`.
        */
       error_message_sample?: string;
+      /**
+       * Format: uuid
+       *
+       * @description Identifies one connection attempt. Not set on `mmconnect_initialized`. `anon_id` stays the per-install id.
+       */
+      connection_session_id?: string;
+      /**
+       * @description Milliseconds from the start of `connect()` to this terminal event. Only set on `mmconnect_connection_established`, `mmconnect_connection_rejected`, and `mmconnect_connection_failed`.
+       */
+      duration_ms?: number;
     };
   };
   responses: never;

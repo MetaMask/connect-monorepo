@@ -38,8 +38,12 @@ export type ConnectionRequest = {
   metadata: {
     dapp: DappSettings;
     sdk: { version: string; platform: PlatformType };
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    analytics?: { remote_session_id: string };
+    analytics?: {
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      remote_session_id: string;
+      // eslint-disable-next-line @typescript-eslint/naming-convention
+      connection_session_id?: string;
+    };
   };
 };
 

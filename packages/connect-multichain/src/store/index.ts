@@ -122,6 +122,42 @@ export class Store extends StoreClient {
     }
   }
 
+  async getConnectionSessionId(): Promise<string | null> {
+    try {
+      return await this.adapter.get('connectionSessionId');
+    } catch (err) {
+      throw new StorageGetErr(
+        this.adapter.platform,
+        'connectionSessionId',
+        err.message,
+      );
+    }
+  }
+
+  async setConnectionSessionId(connectionSessionId: string): Promise<void> {
+    try {
+      return await this.adapter.set('connectionSessionId', connectionSessionId);
+    } catch (err) {
+      throw new StorageSetErr(
+        this.adapter.platform,
+        'connectionSessionId',
+        err.message,
+      );
+    }
+  }
+
+  async removeConnectionSessionId(): Promise<void> {
+    try {
+      return await this.adapter.delete('connectionSessionId');
+    } catch (err) {
+      throw new StorageDeleteErr(
+        this.adapter.platform,
+        'connectionSessionId',
+        err.message,
+      );
+    }
+  }
+
   async getDebug(): Promise<string | null> {
     try {
       return await this.adapter.get('DEBUG');

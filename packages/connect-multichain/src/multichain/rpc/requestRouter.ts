@@ -52,7 +52,16 @@ export class RequestRouter {
     private readonly rpcClient: RpcClient,
     private readonly config: MultichainOptions,
     private readonly transportType: TransportType,
+    private readonly connectionSessionId?: string,
   ) {}
+
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  #sessionProps(): { connection_session_id?: string } {
+    return this.connectionSessionId
+      ? // eslint-disable-next-line @typescript-eslint/naming-convention
+        { connection_session_id: this.connectionSessionId }
+      : {};
+  }
 
   /**
    * The main entry point for invoking an RPC method.
@@ -290,7 +299,10 @@ export class RequestRouter {
       options,
       this.transportType,
     );
-    analytics.track('mmconnect_wallet_action_requested', props);
+    analytics.track('mmconnect_wallet_action_requested', {
+      ...props,
+      ...this.#sessionProps(),
+    });
   }
 
   /**
@@ -307,7 +319,10 @@ export class RequestRouter {
       options,
       this.transportType,
     );
-    analytics.track('mmconnect_wallet_action_succeeded', props);
+    analytics.track('mmconnect_wallet_action_succeeded', {
+      ...props,
+      ...this.#sessionProps(),
+    });
   }
 
   /**
@@ -328,7 +343,10 @@ export class RequestRouter {
       this.transportType,
       extractErrorDiagnostics(error),
     );
-    analytics.track('mmconnect_wallet_action_failed', props);
+    analytics.track('mmconnect_wallet_action_failed', {
+      ...props,
+      ...this.#sessionProps(),
+    });
   }
 
   /**
@@ -345,7 +363,10 @@ export class RequestRouter {
       options,
       this.transportType,
     );
-    analytics.track('mmconnect_wallet_action_rejected', props);
+    analytics.track('mmconnect_wallet_action_rejected', {
+      ...props,
+      ...this.#sessionProps(),
+    });
   }
 
   /**

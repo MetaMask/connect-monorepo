@@ -94,6 +94,32 @@ function createStoreTests(
     });
   });
 
+  t.describe(`${adapterName} connectionSessionId`, () => {
+    t.it('returns null when no connection session id is stored', async () => {
+      const result = await store.getConnectionSessionId();
+      t.expect(result).toBeNull();
+    });
+
+    t.it('stores and overwrites the connection session id', async () => {
+      await store.setConnectionSessionId('session-1');
+      t.expect(await store.getConnectionSessionId()).toBe('session-1');
+      await store.setConnectionSessionId('session-2');
+      t.expect(await store.getConnectionSessionId()).toBe('session-2');
+      t.expect(await store.getAnonId()).not.toBe('session-2');
+    });
+
+    t.it(
+      'removes the connection session id without removing anonId',
+      async () => {
+        await store.setAnonId('anon-id');
+        await store.setConnectionSessionId('session-1');
+        await store.removeConnectionSessionId();
+        t.expect(await store.getConnectionSessionId()).toBeNull();
+        t.expect(await adapter.get('anonId')).toBe('anon-id');
+      },
+    );
+  });
+
   t.describe(`${adapterName} removeAnonId`, () => {
     t.it('should remove the anonymous ID successfully', async () => {
       await adapter.set('anonId', 'test-anon-id');
@@ -225,6 +251,9 @@ function createStoreTests(
       await t
         .expect(store.getTransportType())
         .rejects.toBeInstanceOf(StorageGetErr);
+      await t
+        .expect(store.getConnectionSessionId())
+        .rejects.toBeInstanceOf(StorageGetErr);
     });
 
     t.it('should throw StorageSetErr when setting a key fails', async () => {
@@ -236,6 +265,9 @@ function createStoreTests(
         .rejects.toThrow(StorageSetErr);
       await t
         .expect(store.setTransportType(TransportType.Browser))
+        .rejects.toThrow(StorageSetErr);
+      await t
+        .expect(store.setConnectionSessionId('session-1'))
         .rejects.toThrow(StorageSetErr);
     });
 
@@ -252,6 +284,9 @@ function createStoreTests(
           .rejects.toThrow(StorageDeleteErr);
         await t
           .expect(store.removeTransportType())
+          .rejects.toThrow(StorageDeleteErr);
+        await t
+          .expect(store.removeConnectionSessionId())
           .rejects.toThrow(StorageDeleteErr);
       },
     );
