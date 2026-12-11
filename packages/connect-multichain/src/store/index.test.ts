@@ -324,6 +324,93 @@ t.describe('StoreAdapterWeb DB naming', () => {
   });
 });
 
+/**
+ * An IndexedDB whose open request fails with `error`, as Safari's does when it
+ * can't open its website data.
+ *
+ * @param error - The open request's error.
+ * @returns The failing IndexedDB factory.
+ */
+function idbFactoryFailingToOpen(error: DOMException) {
+  return {
+    open: () => {
+      const request = {
+        error,
+        onerror: null as (() => void) | null,
+        onsuccess: null,
+        onupgradeneeded: null,
+      };
+      setTimeout(() => request.onerror?.());
+      return request;
+    },
+  } as unknown as IDBFactory;
+}
+
+t.describe('StoreAdapterWeb without usable IndexedDB', () => {
+  t.afterEach(() => {
+    nativeStorageStub.data.clear();
+    t.vi.unstubAllGlobals();
+  });
+
+  t.it(
+    'uses localStorage when the browser has no IndexedDB (MetaMask Mobile in-app browser on iOS)',
+    async () => {
+      t.vi.stubGlobal('window', {
+        indexedDB: undefined,
+        localStorage: nativeStorageStub,
+      });
+      const adapter = new StoreAdapterWeb();
+
+      await adapter.set('key', 'value');
+      t.expect(await adapter.get('key')).toBe('value');
+      t.expect(
+        nativeStorageStub.data.get('mmconnect-kv-store/sdk-kv-store/key'),
+      ).toBe('value');
+      await adapter.delete('key');
+      t.expect(await adapter.get('key')).toBeNull();
+    },
+  );
+
+  t.it(
+    'uses localStorage when IndexedDB fails to open with "Unable to open database file on disk" (Safari)',
+    async () => {
+      t.vi.stubGlobal('window', {
+        indexedDB: idbFactoryFailingToOpen(
+          new DOMException(
+            'Unable to open database file on disk',
+            'UnknownError',
+          ),
+        ),
+        localStorage: nativeStorageStub,
+      });
+      const adapter = new StoreAdapterWeb();
+
+      await adapter.set('key', 'value');
+      t.expect(await adapter.get('key')).toBe('value');
+    },
+  );
+
+  t.it(
+    'still rejects when IndexedDB fails to open with any other error',
+    async () => {
+      t.vi.stubGlobal('window', {
+        indexedDB: idbFactoryFailingToOpen(
+          new DOMException(
+            'Internal error opening backing store for indexedDB.open.',
+            'UnknownError',
+          ),
+        ),
+        localStorage: nativeStorageStub,
+      });
+      const adapter = new StoreAdapterWeb();
+
+      await t
+        .expect(adapter.get('key'))
+        .rejects.toThrow('Failed to open IndexedDB.');
+    },
+  );
+});
+
 t.describe(`Store with RNAdapter`, () => {
   // Test RN storage with mocked AsyncStorage
   createStoreTests(

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `StoreAdapterWeb` now keeps its data in `localStorage` where IndexedDB can't be used, instead of rejecting every storage call and failing to start (`StorageErr60`): when the browser has no `window.indexedDB` (MetaMask Mobile's iOS in-app browser), or when opening the database fails with `UnknownError: Unable to open database file on disk` (Safari with broken website data). Any other open error still rejects with `Failed to open IndexedDB.`
 - Full disconnect (`disconnect()` with no remaining scopes) on the MWP transport now always wipes the persisted MWP pairing from `SessionStore` and the pending session request, so a later `connect()` no longer tries to resume a revoked pairing and hangs until storage is cleared. A rejected session resume now also clears the stored pairing. ([#348](https://github.com/MetaMask/connect-monorepo/pull/348))
 
 ## [1.2.0]
