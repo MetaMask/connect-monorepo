@@ -8,6 +8,17 @@ import { StoreAdapter } from '../../domain';
 
 type KvStores = 'sdk-kv-store' | 'key-value-pairs';
 
+/**
+ * Whether an IndexedDB open request failed because Safari can't open its
+ * website data ("UnknownError: Unable to open database file on disk").
+ *
+ * @param error - The open request's error.
+ * @returns Whether the browser can't open IndexedDB.
+ */
+const isUnableToOpen = (error: DOMException | null) =>
+  error?.name === 'UnknownError' &&
+  error.message === 'Unable to open database file on disk';
+
 export class StoreAdapterWeb extends StoreAdapter {
   static readonly stores: KvStores[] = ['sdk-kv-store', 'key-value-pairs'];
 
@@ -15,7 +26,14 @@ export class StoreAdapterWeb extends StoreAdapter {
 
   readonly platform = 'web';
 
-  readonly dbPromise: Promise<IDBDatabase>;
+  /**
+   * Resolves to `null` where IndexedDB can't be used: the browser has none
+   * (MetaMask Mobile's iOS in-app browser) or can't open it (Safari with
+   * broken website data). The adapter then keeps its data in localStorage.
+   */
+  readonly dbPromise: Promise<IDBDatabase | null>;
+
+  readonly #localStoragePrefix: string;
 
   private get internal(): IDBFactory {
     if (typeof window === 'undefined' || !window.indexedDB) {
@@ -31,10 +49,21 @@ export class StoreAdapterWeb extends StoreAdapter {
     super();
 
     const dbName = `${StoreAdapterWeb.DB_NAME}${dbNameSuffix}`;
+    this.#localStoragePrefix = `${dbName}/${storeName}/`;
     this.dbPromise = new Promise((resolve, reject) => {
       try {
+        if (typeof window !== 'undefined' && !window.indexedDB) {
+          resolve(null);
+          return;
+        }
         const request = this.internal.open(dbName, 1);
-        request.onerror = () => reject(new Error('Failed to open IndexedDB.'));
+        request.onerror = () => {
+          if (isUnableToOpen(request.error)) {
+            resolve(null);
+            return;
+          }
+          reject(new Error('Failed to open IndexedDB.'));
+        };
         request.onsuccess = () => resolve(request.result);
         request.onupgradeneeded = () => {
           const db = request.result;
@@ -53,6 +82,9 @@ export class StoreAdapterWeb extends StoreAdapter {
   async get(key: string): Promise<string | null> {
     const { storeName } = this;
     const db = await this.dbPromise;
+    if (!db) {
+      return window.localStorage.getItem(this.#localStoragePrefix + key);
+    }
     return new Promise((resolve, reject) => {
       try {
         const tx = db.transaction(storeName, 'readonly');
@@ -70,6 +102,10 @@ export class StoreAdapterWeb extends StoreAdapter {
   async set(key: string, value: string): Promise<void> {
     const { storeName } = this;
     const db = await this.dbPromise;
+    if (!db) {
+      window.localStorage.setItem(this.#localStoragePrefix + key, value);
+      return undefined;
+    }
     return new Promise((resolve, reject) => {
       try {
         const tx = db.transaction(storeName, 'readwrite');
@@ -87,6 +123,10 @@ export class StoreAdapterWeb extends StoreAdapter {
   async delete(key: string): Promise<void> {
     const { storeName } = this;
     const db = await this.dbPromise;
+    if (!db) {
+      window.localStorage.removeItem(this.#localStoragePrefix + key);
+      return undefined;
+    }
     return new Promise((resolve, reject) => {
       try {
         const tx = db.transaction(storeName, 'readwrite');
